@@ -8,8 +8,36 @@ namespace Remote.Adb.Core.Tunnel;
 /// <inheritdoc cref="ITunnelService" />
 internal sealed class TunnelService : ITunnelService, IAsyncDisposable
 {
+    private const string EndedPrefix = "remote-adb-ended ";
+
+    // The remote side's sshd that owns the listener is non-dumpable, so its socket can't be traced to a pid (ss -p
+    // shows nothing). The forward instead runs a tagged shell — a direct child of that sshd — so a later connect can
+    // find and end exactly its own stale forward. The loop exits once its sshd is gone so it can't outlive it.
+    private const string ForwardMarker = "remote-adb-forward";
+
+    // ServerAlive* makes a dead connection end the client within ~45s, so the monitor reconnects instead of the
+    // tunnel sitting "Connected" on a connection nothing answers.
+    private static readonly string[] ForwardOptions =
+    [
+        "-n",
+        "-o", "ExitOnForwardFailure=yes",
+        "-o", "ServerAliveInterval=15",
+        "-o", "ServerAliveCountMax=3",
+    ];
+
+    private const string ForwardScript = "'while sleep 60; do kill -0 $PPID 2>/dev/null || exit; done'";
+
     // IntelliJ's Android plugin respawns adb on Gradle sync and can win the bind race, so retry a few times.
     private const int MaxRetries = 3;
+
+    // Runs under sh -c: the login shell that runs a remote command may not be POSIX (fish, csh). $1 is the scope,
+    // "<machine>:" or "<machine>:<connection id>". Command lines are matched with case globs, not a pgrep regex, where
+    // a stray `|` would match every process. pkill -x is signal-only — never `adb kill-server`, which can hang on the
+    // forward.
+    private const string PrepareScript =
+        $$"""
+        ended=""; for c in $(pgrep -u "$(id -u)" -x sh); do [ "$c" = "$$" ] && continue; case "$(ps -o args= -p "$c")" in "sh -c "*" {{ForwardMarker}}:$1"*) p=$(ps -o ppid= -p "$c" | tr -d " "); case "$(ps -o comm= -p "$p")" in sshd|sshd-session) kill "$p" "$c" 2>/dev/null && ended="$ended $p" && echo "{{EndedPrefix}}$p";; esac;; esac; done; for i in 1 2 3 4 5 6 7 8 9 10; do alive=""; for p in $ended; do kill -0 "$p" 2>/dev/null && alive=1; done; [ -z "$alive" ] && break; sleep 0.1; done; pkill -x adb >/dev/null 2>&1; true
+        """;
 
     private const string Ssh = "ssh";
 
@@ -63,7 +91,7 @@ internal sealed class TunnelService : ITunnelService, IAsyncDisposable
     /// <inheritdoc />
     public event EventHandler<TunnelStatus>? StatusChanged;
 
-    // Upper bound on a single ssh round-trip (the remote-adb kill). ConnectTimeout only bounds the TCP connect;
+    // Upper bound on a single ssh round-trip (the remote prepare step). ConnectTimeout only bounds the TCP connect;
     // this catches a stall *after* connecting (e.g. slow auth) so the retry loop advances instead of hanging.
     // Internal so tests can shorten it.
     internal TimeSpan AttemptTimeout { get; set; } = TimeSpan.FromSeconds(15);
@@ -74,9 +102,14 @@ internal sealed class TunnelService : ITunnelService, IAsyncDisposable
     // Internal so tests can shorten it.
     internal TimeSpan HealthCheckInterval { get; set; } = TimeSpan.FromSeconds(5);
 
+    // Tags this machine's forwards so a connect ends only its own stale ones, never another computer's tunnel.
+    internal string MachineTag { get; set; } = ToMachineTag(Environment.MachineName);
+
     // When a connected tunnel drops on its own, auto-reconnect this many times (with a growing backoff) before
     // giving up and faulting. Internal so tests can shorten/shrink them.
     internal int MaxReconnectAttempts { get; set; } = 5;
+
+    internal Func<string> NewConnectionId { get; set; } = () => Guid.NewGuid().ToString("N")[..8];
 
     internal TimeSpan ReconnectBackoff { get; set; } = TimeSpan.FromSeconds(2);
 
@@ -122,7 +155,7 @@ internal sealed class TunnelService : ITunnelService, IAsyncDisposable
         try
         {
             SetStatus(TunnelState.Connecting, null);
-            var error = await TryConnectAsync(host, cts.Token);
+            var error = await TryConnectAsync(host, $"{MachineTag}:", cts.Token);
             if (error is not null)
             {
                 SetStatus(TunnelState.Faulted, error);
@@ -166,6 +199,19 @@ internal sealed class TunnelService : ITunnelService, IAsyncDisposable
 
         using var lease = await _gate.LockAsync();
         await TearDownConnectionAsync();
+    }
+
+    // Login scripts can print to stdout too, so only the script's own marked lines count.
+    private void LogEndedForwards(string output, string host, int port)
+    {
+        foreach (var line in output.AsSpan().EnumerateLines())
+        {
+            var trimmed = line.Trim();
+            if (trimmed.StartsWith(EndedPrefix))
+            {
+                _logger.LogWarning("Ended a stale reverse forward holding {Host}:{Port} (sshd pid {Pid}).", host, port, trimmed[EndedPrefix.Length..].Trim().ToString());
+            }
+        }
     }
 
     private async Task MonitorServerHealthAsync(TunnelConnection connection, int port)
@@ -250,14 +296,17 @@ internal sealed class TunnelService : ITunnelService, IAsyncDisposable
         }
 
         await connection.DisposeAsync();
-        _ = ReconnectAsync(reconnectCts, connection.Host);
+        _ = ReconnectAsync(reconnectCts, connection.Host, connection.ConnectionId);
     }
 
     // Re-establishes a dropped tunnel to the same host it was connected to (so a one-off host override survives a
     // drop) with a growing backoff, up to MaxReconnectAttempts, before faulting. Runs fire-and-forget; cancelled
-    // (and superseded) by a user Connect/Disconnect/Dispose via CancelReconnect.
-    private async Task ReconnectAsync(CancellationTokenSource cts, string host)
+    // (and superseded) by a user Connect/Disconnect/Dispose via CancelReconnect. It ends only the dropped
+    // connection's own forward: ending any of this machine's would let two instances take the port from each other
+    // forever, each reconnect ending the other's tunnel.
+    private async Task ReconnectAsync(CancellationTokenSource cts, string host, string lostConnectionId)
     {
+        var scope = $"{MachineTag}:{lostConnectionId}";
         var token = cts.Token;
         string? error = null;
 
@@ -270,7 +319,7 @@ internal sealed class TunnelService : ITunnelService, IAsyncDisposable
                 using (await _gate.LockAsync(token))
                 {
                     SetStatus(TunnelState.Reconnecting, $"Reconnecting… (attempt {attempt}/{MaxReconnectAttempts})");
-                    error = await TryConnectAsync(host, token);
+                    error = await TryConnectAsync(host, scope, token);
                 }
 
                 if (error is null)
@@ -333,11 +382,17 @@ internal sealed class TunnelService : ITunnelService, IAsyncDisposable
         await existing.DisposeAsync();
     }
 
+    private static string ToMachineTag(string machineName)
+    {
+        var tag = string.Concat(machineName.Where(c => char.IsAsciiLetterOrDigit(c) || c == '-'));
+        return tag.Length > 0 ? tag : "host";
+    }
+
     // Runs the full connect sequence (shared by a manual ConnectAsync and the reconnect supervisor). On success,
     // stores the connection, starts the monitors, sets Connected, and returns null. On failure it returns the
     // error message *without* faulting, so the caller decides (a manual connect faults; a reconnect retries).
     // Throws OperationCanceledException if cancelled. Callers hold _gate.
-    private async Task<string?> TryConnectAsync(string? host, CancellationToken cancellationToken)
+    private async Task<string?> TryConnectAsync(string? host, string cleanupScope, CancellationToken cancellationToken)
     {
         await TearDownConnectionAsync();
 
@@ -376,13 +431,11 @@ internal sealed class TunnelService : ITunnelService, IAsyncDisposable
 
             for (var attempt = 1; attempt <= MaxRetries; attempt++)
             {
-                _logger.LogInformation("Tunnel attempt {Attempt}/{Max}: killing remote adb on {Host}, then binding {Forward}", attempt, MaxRetries, resolvedHost, forwardSpec);
+                _logger.LogInformation("Tunnel attempt {Attempt}/{Max}: clearing stale forwards and remote adb on {Host}, then binding {Forward}", attempt, MaxRetries, resolvedHost, forwardSpec);
 
-                // Kill any adb the remote IntelliJ respawned, which would already hold the reverse-forward port.
-                // pkill -x (exact name) is signal-only — never `adb kill-server`, which can hang on the forward.
                 // Bound it: a stalled ssh (slow auth) would otherwise hang this attempt forever — kill it and retry.
-                var (completed, kill) = await Timeouts.TryWithTimeoutAsync(
-                    token => _processRunner.RunAsync(ssh, [.. SshConnectOptions, resolvedHost, "pkill -x adb >/dev/null 2>&1; true"], cancellationToken: token),
+                var (completed, prepare) = await Timeouts.TryWithTimeoutAsync(
+                    token => _processRunner.RunAsync(ssh, [.. SshConnectOptions, resolvedHost, $"sh -c '{PrepareScript}' remote-adb-prepare {cleanupScope}"], cancellationToken: token),
                     AttemptTimeout,
                     cancellationToken,
                     _timeProvider);
@@ -399,12 +452,17 @@ internal sealed class TunnelService : ITunnelService, IAsyncDisposable
                     continue;
                 }
 
-                if (!kill!.Success)
+                if (!prepare!.Success)
                 {
-                    return $"Could not reach {resolvedHost} over SSH: {kill.Describe(Ssh)}";
+                    return $"Could not reach {resolvedHost} over SSH: {prepare.Describe(Ssh)}";
                 }
 
-                var session = _processRunner.StartSession(ssh, [.. SshConnectOptions, "-o", "ExitOnForwardFailure=yes", "-N", "-R", forwardSpec, resolvedHost]);
+                LogEndedForwards(prepare.StandardOutput, resolvedHost, remotePort);
+
+                var connectionId = NewConnectionId();
+                var session = _processRunner.StartSession(
+                    ssh,
+                    [.. SshConnectOptions, .. ForwardOptions, "-R", forwardSpec, resolvedHost, $"exec sh -c {ForwardScript} {ForwardMarker}:{MachineTag}:{connectionId}"]);
                 var exitTask = session.WaitForExitAsync();
 
                 var settled = await Task.WhenAny(exitTask, Task.Delay(SettleWindow, _timeProvider, cancellationToken));
@@ -417,7 +475,10 @@ internal sealed class TunnelService : ITunnelService, IAsyncDisposable
 
                     if (attempt == MaxRetries)
                     {
-                        return $"The reverse forward could not bind after {MaxRetries} attempts. {detail}";
+                        var error = $"The reverse forward could not bind after {MaxRetries} attempts. {detail}";
+                        return session.StandardError.Contains("remote port forwarding failed", StringComparison.OrdinalIgnoreCase)
+                            ? $"{error} Port {remotePort} on {resolvedHost} is held by something else, perhaps a tunnel from another computer. Check with `ss -ltn 'sport = :{remotePort}'` on the host."
+                            : error;
                     }
 
                     continue;
@@ -429,7 +490,7 @@ internal sealed class TunnelService : ITunnelService, IAsyncDisposable
                     cancellationToken.ThrowIfCancellationRequested();
                 }
 
-                var connection = new TunnelConnection(session, exitTask, resolvedHost);
+                var connection = new TunnelConnection(session, exitTask, resolvedHost, connectionId);
                 _connection = connection;
                 SetStatus(TunnelState.Connected, $"Forwarding {resolvedHost}:{remotePort} → 127.0.0.1:{localPort}");
                 _ = MonitorSshExitAsync(connection);
@@ -445,20 +506,23 @@ internal sealed class TunnelService : ITunnelService, IAsyncDisposable
         }
     }
 
-    // One live tunnel: the ssh session, the task that completes when it exits, the host it reaches (reused by an
-    // auto-reconnect), and a CTS bounding the connected phase (cancelled on teardown to stop the health monitor).
+    // One live tunnel: the ssh session, the task that completes when it exits, the host it reaches and the id tagging
+    // its remote forward (both reused by an auto-reconnect), and a CTS bounding the connected phase (cancelled on teardown to stop the health monitor).
     // Disposing kills the session; idempotent because both the owning teardown and a faulting monitor can reach
     // it, though the coordination ensures only one does.
     private sealed class TunnelConnection
     {
         private bool _disposed;
 
-        public TunnelConnection(IProcessSession session, Task<int> exitTask, string host)
+        public TunnelConnection(IProcessSession session, Task<int> exitTask, string host, string connectionId)
         {
             Session = session;
             ExitTask = exitTask;
             Host = host;
+            ConnectionId = connectionId;
         }
+
+        public string ConnectionId { get; }
 
         public CancellationTokenSource Cts { get; } = new();
 

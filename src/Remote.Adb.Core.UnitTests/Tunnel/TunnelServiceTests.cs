@@ -59,11 +59,14 @@ public class TunnelServiceTests
 
     private protected TunnelService CreateService()
     {
+        var connections = 0;
         Service = new TunnelService(ProcessRunner.Object, AdbServer.Object, Settings.Object, Finder.Object, Clock, Logger)
         {
             AttemptTimeout = TimeSpan.FromSeconds(15),
             HealthCheckInterval = TimeSpan.FromSeconds(5),
+            MachineTag = "pc1",
             MaxReconnectAttempts = 3,
+            NewConnectionId = () => $"c{++connections}",
             ReconnectBackoff = TimeSpan.FromSeconds(2),
             SettleWindow = TimeSpan.FromSeconds(1.5),
         };
@@ -73,6 +76,9 @@ public class TunnelServiceTests
 
     // Moves the fake clock forward in small steps until `task` completes (the shared helper lets thread-pool
     // continuations settle between steps).
+    private protected static bool IsPrepare(IReadOnlyList<string> arguments, string scope) =>
+        arguments[^1].StartsWith("sh -c '") && arguments[^1].EndsWith($"' remote-adb-prepare {scope}");
+
     private protected Task DriveAsync(Task task) => Clock.AdvanceUntilCompleteAsync(task, Step, maxSteps: 10_000);
 
     private protected async Task<TunnelStatus> DriveUntilAsync(Task<TunnelStatus> waiter)
@@ -155,8 +161,71 @@ public class TunnelServiceTests
             AdbServer.Verify(a => a.EnsureOwnServerAsync(It.IsAny<CancellationToken>()), Times.Once);
             ProcessRunner.VerifySession(
                 SshPath,
-                a => a.Contains("-N") && a.Contains("-R") && a.Contains("5037:127.0.0.1:5037") && a.Contains("ExitOnForwardFailure=yes") && a.Contains("devhost"),
+                a => a.Contains("-n")
+                    && !a.Contains("-N")
+                    && a.Contains("-R")
+                    && a.Contains("5037:127.0.0.1:5037")
+                    && a.Contains("ExitOnForwardFailure=yes")
+                    && a.Contains("ServerAliveInterval=15")
+                    && a.Contains("ServerAliveCountMax=3")
+                    && a.Contains("devhost")
+                    && a[^1].StartsWith("exec sh -c '")
+                    && a[^1].EndsWith("' remote-adb-forward:pc1:c1"),
                 Times.Once());
+        }
+
+        [Test]
+        public async Task It_ends_this_machines_stale_forwards_before_binding()
+        {
+            ProcessRunner.ReturnsForAny();
+            ProcessRunner.StartsSession(() => new FakeProcessSession());
+            var service = CreateService();
+
+            await DriveAsync(service.ConnectAsync());
+
+            ProcessRunner.VerifyRun(SshPath, a => IsPrepare(a, "pc1:") && a[^1].Contains("remote-adb-forward:$1"), Times.Once());
+        }
+
+        [Test]
+        public async Task It_logs_each_stale_forward_it_ended()
+        {
+            ProcessRunner.ReturnsForAny(stdout: "Welcome to devhost!\nremote-adb-ended 4242\n");
+            ProcessRunner.StartsSession(() => new FakeProcessSession());
+            var service = CreateService();
+
+            await DriveAsync(service.ConnectAsync());
+
+            var warnings = Logger.Entries.Where(log => log.Level == LogLevel.Warning).Select(log => log.Message).ToList();
+            Assert.That(warnings, Is.EqualTo(new[] { "Ended a stale reverse forward holding devhost:5037 (sshd pid 4242)." }));
+        }
+
+        [Test]
+        public async Task It_logs_nothing_when_no_stale_forward_was_ended()
+        {
+            ProcessRunner.ReturnsForAny(stdout: "Welcome to devhost!\n");
+            ProcessRunner.StartsSession(() => new FakeProcessSession());
+            var service = CreateService();
+
+            await DriveAsync(service.ConnectAsync());
+
+            Assert.That(Logger.Entries, Has.None.Matches<RecordedLog>(log => log is { Level: LogLevel.Warning }));
+        }
+
+        [Test]
+        public async Task It_explains_a_port_held_by_another_tunnel()
+        {
+            Settings.SetupGet(s => s.TunnelRemotePort).Returns(6000);
+            ProcessRunner.ReturnsForAny();
+            ProcessRunner.StartsSession(() => new FakeProcessSession(immediateExitCode: 255, standardError: "Error: remote port forwarding failed for listen port 6000"));
+            var service = CreateService();
+
+            await DriveAsync(service.ConnectAsync());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(service.Status.State, Is.EqualTo(TunnelState.Faulted));
+                Assert.That(service.Status.Message, Does.Contain("Port 6000 on devhost is held by something else"));
+            });
         }
 
         [Test]
@@ -391,6 +460,24 @@ public class TunnelServiceTests
                 Assert.That(first.IsDisposed, Is.True);
             });
             VerifySessionsStarted(Times.Exactly(2));
+        }
+
+        [Test]
+        public async Task It_ends_only_the_dropped_connections_forward_when_reconnecting()
+        {
+            ProcessRunner.ReturnsForAny();
+            var first = new FakeProcessSession();
+            ProcessRunner.StartsSessions(first, new FakeProcessSession());
+            var service = CreateService();
+            await DriveAsync(service.ConnectAsync());
+
+            var reconnected = WaitForStateAsync(service, TunnelState.Reconnecting).ContinueWith(_ => WaitForStateAsync(service, TunnelState.Connected)).Unwrap();
+            first.Exit(255, "connection closed by remote host");
+            await DriveUntilAsync(reconnected);
+
+            ProcessRunner.VerifyRun(SshPath, a => IsPrepare(a, "pc1:"), Times.Once());
+            ProcessRunner.VerifyRun(SshPath, a => IsPrepare(a, "pc1:c1"), Times.Once());
+            ProcessRunner.VerifySession(SshPath, a => a[^1].EndsWith("remote-adb-forward:pc1:c2"), Times.Once());
         }
 
         [Test]
