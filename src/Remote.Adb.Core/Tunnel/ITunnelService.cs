@@ -4,8 +4,9 @@ namespace Remote.Adb.Core.Tunnel;
 
 /// <summary>
 /// Opens and supervises the SSH reverse tunnel that bridges the local adb server to a remote dev host
-/// (<c>ssh -o ExitOnForwardFailure=yes -N -R &lt;remote&gt;:127.0.0.1:&lt;local&gt; host</c>), handling the
-/// kill-then-bind-then-retry dance the IntelliJ adb-respawn race requires.
+/// (<c>ssh -o ExitOnForwardFailure=yes -R &lt;remote&gt;:127.0.0.1:&lt;local&gt; host</c>), handling the
+/// kill-then-bind-then-retry dance the IntelliJ adb-respawn race requires and ending a stale forward this machine
+/// left holding the remote port.
 /// </summary>
 [PublicAPI]
 public interface ITunnelService

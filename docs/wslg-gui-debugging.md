@@ -196,7 +196,7 @@ rail toggle); text buttons are found by their caption (e.g. `Refresh`).
 
 > **Point test launches at a scratch settings file.** By default the app reads (and writes) the real settings —
 > `Environment.SpecialFolder.ApplicationData` ignores an overridden `%APPDATA%` on Windows — and if
-> `tunnelAutoConnect` is on, every launch opens the real SSH tunnel (`pkill -x adb` on the remote, binds the
+> `tunnelAutoConnect` is on, every launch opens the real SSH tunnel (`pkill -x adb` on the remote, ends this machine's other forwards to that host, binds the
 > forward). Set `REMOTE_ADB_SETTINGS` to a scratch path (e.g. `$env:REMOTE_ADB_SETTINGS = "$env:TEMP\remote-adb-test\settings.json"`)
 > before launching; a missing file starts from defaults (no tunnel host, so nothing auto-connects). The same
 > applies under WSLg (`REMOTE_ADB_SETTINGS=/tmp/remote-adb-test.json dotnet …`).

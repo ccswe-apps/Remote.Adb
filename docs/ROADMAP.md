@@ -12,8 +12,8 @@ manual scripts and steps.
 ## Pillars
 
 1. **SSH port forwarding** — open a reverse tunnel so a local `adb` server is reachable from the
-   remote dev host (`ssh -o ExitOnForwardFailure=yes -N -R <remote>:127.0.0.1:<local> <host>`), with
-   kill-then-bind-then-retry handling for the IntelliJ adb-respawn race.
+   remote dev host (`ssh -o ExitOnForwardFailure=yes -R <remote>:127.0.0.1:<local> <host>`), with
+   kill-then-bind-then-retry handling for the IntelliJ adb-respawn race and stale-forward cleanup.
 2. **Emulator management** — list, start, stop, create, view/edit, and delete Android emulators.
 3. **Remote device connection** — connect to Android devices over the network (e.g. Wi-Fi).
 

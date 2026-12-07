@@ -27,10 +27,13 @@ Hard-won knowledge the tunnel and adb code preserve.
 
 **The tunnel (`TunnelService`):**
 
-- The reverse tunnel is `ssh -o ExitOnForwardFailure=yes -N -R <remote>:127.0.0.1:<local> <host>` (ports from `TunnelRemotePort`/`TunnelLocalPort` in `SettingsModel`). `ExitOnForwardFailure` turns a silent bind failure into a visible non-zero exit.
+- The reverse tunnel is `ssh -n -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -R <remote>:127.0.0.1:<local> <host> exec sh -c '<sleep loop>' remote-adb-forward:<machine>:<id>` (ports from `TunnelRemotePort`/`TunnelLocalPort` in `SettingsModel`). `ExitOnForwardFailure` turns a silent bind failure into a visible non-zero exit.
 - Kill the remote `adb` with `pkill -x adb`, **not** `adb kill-server` — `kill-server` does a localhost network round-trip that can hang on a stale/forwarded `127.0.0.1:5037`.
 - Use the literal `127.0.0.1` (not `localhost`) for the forward target — Windows OpenSSH may resolve `localhost` to IPv6 `::1`, but the Windows `adb` server binds only IPv4, causing refused connections.
 - A remote IntelliJ Android plugin respawns `adb` on Gradle sync and races the bind — hence the kill-then-bind-then-retry loop.
+- The forward runs a tagged remote command instead of `-N`. The remote `sshd-session` that owns the listener is non-dumpable, so `ss -p` can't name its pid; the tagged `sh` (a direct child of it) is how the app finds its own forward again. The loop exits once its parent `sshd` is gone. `ServerAlive*` ends a dead connection within ~45 s so the tunnel reconnects instead of looking healthy.
+- Before binding, the app ends a **stale forward** (a lost tunnel whose server side lingers, holding the port): a user connect ends every forward tagged with this machine; an auto-reconnect ends only the dropped connection's own — ending any of this machine's would let two instances take the port from each other forever. Other computers' tunnels and a manual `ssh -R` are never touched; when one holds the port, the fault says so.
+- Remote commands run as `sh -c '…'` (the login shell may be fish or csh) and match process command lines with `case` globs — never a `pgrep -f` regex, where a stray `|` matches every process.
 
 **The local adb server (`Adb/`):**
 
@@ -167,7 +170,7 @@ public class SomeServiceTests
 
 ### Running the app for manual testing
 
-Always launch it with `REMOTE_ADB_SETTINGS` pointing at a scratch file. Otherwise it uses the real settings file — and if tunnel auto-connect is on, every launch opens the user's real SSH tunnel (killing the remote `adb`). See `docs/wslg-gui-debugging.md` §10 for driving the window on Windows.
+Always launch it with `REMOTE_ADB_SETTINGS` pointing at a scratch file. Otherwise it uses the real settings file — and if tunnel auto-connect is on, every launch opens the user's real SSH tunnel (killing the remote `adb` and ending this machine's other forwards to that host). See `docs/wslg-gui-debugging.md` §10 for driving the window on Windows.
 
 ## Coding Standards
 

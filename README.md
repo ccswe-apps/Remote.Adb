@@ -24,9 +24,9 @@ while it's there.
 
 ## What it does
 
-1. **SSH reverse tunnel** — opens `ssh -N -R <remote>:127.0.0.1:<local> <host>` so the remote dev
+1. **SSH reverse tunnel** — opens `ssh -R <remote>:127.0.0.1:<local> <host>` so the remote dev
    host's `adb` reaches your local `adb` server, with the kill-then-bind-then-retry handling the old
-   script learned the hard way. Detects when the tunnel drops or the local server dies underneath it
+   script learned the hard way, and clears a stale forward this computer left on the remote. Detects when the tunnel drops or the local server dies underneath it
    (instead of looking healthy) and **auto-reconnects with backoff**, only faulting if it can't recover.
    Can also connect automatically on launch.
 2. **Emulator management** — list, start, stop, create, view/edit, and delete Android Virtual Devices.
@@ -57,8 +57,11 @@ untested (best-effort).
   in `BatchMode` — it will not answer a password or passphrase prompt — so load your key into an
   ssh-agent (or use a passphraseless key); [Troubleshooting](#troubleshooting) shows how to check it. A first-seen
   host key is trusted automatically (`StrictHostKeyChecking=accept-new`).
-- On the **remote host**: `ssh`, `pkill`, and the dev-side `adb` client (the side that connects
+- On the **remote host**: `ssh`, `sh`, procps (`pkill`, `pgrep`, `ps`), and the dev-side `adb` client (the side that connects
   through the tunnel) — the **same platform-tools version** as your local `adb`.
+- Recommended on the remote host: `ClientAliveInterval 15` and `ClientAliveCountMax 3` in `sshd_config` (scope them
+  with `Match User <you>` if you like), so `sshd` drops a forward whose client vanished (a sleeping or crashed PC)
+  instead of holding the remote port indefinitely.
 
 ## Install & run
 
@@ -161,6 +164,10 @@ app ran with its exit code and output, including the real `ssh` error. The conso
 - **The tunnel won't connect.** The tunnel's `ssh` can't answer prompts, so check that `ssh <host> echo ok` prints
   `ok` without asking for a password or passphrase. Make sure the tunnel's local port matches your local `adb`
   server's port (5037 unless `ANDROID_ADB_SERVER_PORT` is set).
+- **The tunnel fails with `remote port forwarding failed`.** Something on the remote host already holds the port.
+  The app ends a stale forward this computer left behind (logged as *Ended a stale reverse forward*), but it never
+  touches a tunnel from another computer or a manual `ssh -R`. Find the holder on the host with
+  `ss -ltn 'sport = :5037'` and `pgrep -af sshd-session`, then end that session (or that computer's tunnel).
 - **The remote `adb` can't use the forwarded server** (it reports that the server version doesn't match the client
   and tries to restart it). The remote `adb` must be the same platform-tools version as the local one: a mismatched
   client asks the server to `kill-server`, and the app's server refuses — that refusal is what keeps your local
@@ -226,7 +233,10 @@ To add a screen: in the relevant feature folder of `Remote.Adb.Desktop`, create 
 
 The reverse-tunnel workflow has a few non-obvious requirements the implementation bakes in:
 
-- The reverse tunnel is `ssh -o ExitOnForwardFailure=yes -N -R <remote>:127.0.0.1:<local> <host>`. `ExitOnForwardFailure` turns a silent bind failure into a visible non-zero exit.
+- The reverse tunnel is `ssh -n -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -R <remote>:127.0.0.1:<local> <host> exec sh -c '<sleep loop>' remote-adb-forward:<machine>:<id>`. `ExitOnForwardFailure` turns a silent bind failure into a visible non-zero exit.
+- The forward runs a tagged remote command instead of `-N`. The remote `sshd-session` that owns the listener is non-dumpable, so `ss -p` can't name its pid; the tagged `sh` (a direct child of it) is how the app finds its own forward again. The loop exits once its parent `sshd` is gone. `ServerAlive*` ends a dead connection within ~45 s so the tunnel reconnects instead of looking healthy.
+- Before binding, the app ends a **stale forward** (a lost tunnel whose server side lingers, holding the port): a user connect ends every forward tagged with this machine; an auto-reconnect ends only the dropped connection's own — ending any of this machine's would let two instances take the port from each other forever. Other computers' tunnels and a manual `ssh -R` are never touched; when one holds the port, the fault says so.
+- Remote commands run as `sh -c '…'` (the login shell may be fish or csh) and match process command lines with `case` globs — never a `pgrep -f` regex, where a stray `|` matches every process.
 - Kill the remote `adb` with `pkill -x adb`, **not** `adb kill-server` — `kill-server` does a localhost network round-trip that can hang on a stale/forwarded `127.0.0.1` port.
 - Use the literal `127.0.0.1` (not `localhost`) for the forward target — Windows OpenSSH may resolve `localhost` to IPv6 `::1`, but the Windows `adb` server binds only IPv4, causing refused connections.
 - A remote IntelliJ Android plugin respawns `adb` on Gradle sync and races the bind — hence the kill-then-bind-then-retry loop.
