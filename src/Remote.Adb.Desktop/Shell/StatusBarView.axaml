@@ -30,29 +30,11 @@
         </Style>
     </UserControl.Styles>
 
-    <Grid ColumnDefinitions="Auto,Auto,*,Auto" Margin="16,0,12,0" Height="28">
+    <!-- Docked panels, not Auto grid columns or horizontal StackPanels: those measure their text unbounded, so it never
+         trims and pushes the log toggle off the edge. The toggle docks first and always keeps its room. -->
+    <DockPanel Margin="16,0,12,0" Height="28">
 
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
-                    ToolTip.Tip="{Binding TunnelToolTip}">
-            <Ellipse Classes="dot" Width="8" Height="8"
-                     Classes.busy="{Binding IsTunnelBusy}" Classes.up="{Binding IsTunnelConnected}"
-                     Classes.faulted="{Binding IsTunnelFaulted}"/>
-            <TextBlock Classes="LabelMedium" Text="{Binding TunnelText}" Foreground="{DynamicResource OnSurfaceVariant}"/>
-        </StackPanel>
-
-        <!-- The last command the app ran, exactly as it ran it. -->
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center" Margin="24,0,0,0"
-                    IsVisible="{Binding HasLastCommand}">
-            <TextBlock FontFamily="{DynamicResource CodeFontFamily}" FontSize="12" Foreground="{DynamicResource OnSurface}"
-                       TextTrimming="CharacterEllipsis" MaxWidth="420">
-                <Run Text="$ " Foreground="{DynamicResource OnSurfaceVariant}"/><Run Text="{Binding LastCommand}"/>
-            </TextBlock>
-            <TextBlock Classes="result" Classes.failed="{Binding LastCommandFailed}" Text="{Binding LastCommandResult}"
-                       FontFamily="{DynamicResource CodeFontFamily}" FontSize="12"
-                       Foreground="{DynamicResource OnSurfaceVariant}"/>
-        </StackPanel>
-
-        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="16,0,0,0">
             <PathIcon Data="{StaticResource IconTerminalWindow}" Width="14" Height="14"
                       Foreground="{DynamicResource OnSurfaceVariant}"/>
             <TextBlock Classes="LabelMedium" Text="Log" Foreground="{DynamicResource OnSurfaceVariant}"/>
@@ -64,6 +46,28 @@
             <PathIcon Classes="caret" Classes.open="{Binding IsLogVisible}" Data="{StaticResource IconCaretLeft}"
                       Width="12" Height="12" RenderTransformOrigin="50%,50%" Foreground="{DynamicResource OnSurfaceVariant}"/>
         </StackPanel>
-    </Grid>
+
+        <DockPanel DockPanel.Dock="Left" VerticalAlignment="Center" ToolTip.Tip="{Binding TunnelToolTip}">
+            <Ellipse DockPanel.Dock="Left" Classes="dot" Width="8" Height="8" Margin="0,0,8,0"
+                     Classes.busy="{Binding IsTunnelBusy}" Classes.up="{Binding IsTunnelConnected}"
+                     Classes.faulted="{Binding IsTunnelFaulted}"/>
+            <TextBlock Classes="LabelMedium" Text="{Binding TunnelText}" Foreground="{DynamicResource OnSurfaceVariant}"
+                       TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+
+        <!-- The last command the app ran, exactly as it ran it. Left-aligned so the result sits right after a short
+             command; the result docks first so a long command trims rather than hiding it. -->
+        <DockPanel HorizontalAlignment="Left" VerticalAlignment="Center" Margin="24,0,0,0" MaxWidth="520"
+                   IsVisible="{Binding HasLastCommand}">
+            <TextBlock DockPanel.Dock="Right" Classes="result" Classes.failed="{Binding LastCommandFailed}"
+                       Text="{Binding LastCommandResult}" Margin="10,0,0,0"
+                       FontFamily="{DynamicResource CodeFontFamily}" FontSize="12"
+                       Foreground="{DynamicResource OnSurfaceVariant}"/>
+            <TextBlock FontFamily="{DynamicResource CodeFontFamily}" FontSize="12" Foreground="{DynamicResource OnSurface}"
+                       TextTrimming="CharacterEllipsis">
+                <Run Text="$ " Foreground="{DynamicResource OnSurfaceVariant}"/><Run Text="{Binding LastCommand}"/>
+            </TextBlock>
+        </DockPanel>
+    </DockPanel>
 
 </UserControl>
