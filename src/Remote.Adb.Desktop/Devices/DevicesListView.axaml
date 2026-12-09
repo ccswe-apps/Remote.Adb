@@ -10,11 +10,17 @@
     <Panel>
         <Grid RowDefinitions="Auto,*">
 
-            <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,*,Auto" Margin="24,12,24,0">
-                <Button Grid.Column="0" Classes="Text" Content="Add Virtual Device" Command="{Binding CreateCommand}"/>
-                <Button Grid.Column="1" Classes="Text" Content="Add Wireless Device" Command="{Binding AddWirelessCommand}"/>
-                <Button Grid.Column="3" Classes="Text" Content="Refresh" Command="{Binding RefreshCommand}"/>
-            </Grid>
+            <!-- A DockPanel, not Auto grid columns: Auto columns never trim, so a narrow window pushed Refresh off the
+                 edge. Refresh docks first and keeps its room; the add actions trim from the right. -->
+            <DockPanel Grid.Row="0" Margin="24,12,24,0">
+                <Button DockPanel.Dock="Right" Classes="Text" Content="Refresh" Command="{Binding RefreshCommand}" Margin="8,0,0,0"/>
+                <Button DockPanel.Dock="Left" Classes="Text" Command="{Binding CreateCommand}" ToolTip.Tip="Add Virtual Device">
+                    <TextBlock Text="Add Virtual Device" TextTrimming="CharacterEllipsis"/>
+                </Button>
+                <Button Classes="Text" Command="{Binding AddWirelessCommand}" HorizontalAlignment="Left" ToolTip.Tip="Add Wireless Device">
+                    <TextBlock Text="Add Wireless Device" TextTrimming="CharacterEllipsis"/>
+                </Button>
+            </DockPanel>
 
             <ScrollViewer Grid.Row="1">
                 <ItemsControl ItemsSource="{Binding Devices}" Margin="24,12,24,24" Grid.IsSharedSizeScope="True">

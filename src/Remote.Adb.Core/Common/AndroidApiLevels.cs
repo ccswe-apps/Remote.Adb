@@ -10,8 +10,8 @@ namespace Remote.Adb.Core.Common;
 [PublicAPI]
 public static class AndroidApiLevels
 {
-    // Dessert/food codename per API level, where one is well-known. Android 10–12L (29–32) dropped public
-    // codenames, so they're omitted rather than guessed.
+    // Dessert/food codename per API level. Android 10–12L (29–32) were never marketed with one, so theirs are the
+    // internal names Google has confirmed.
     private static readonly FrozenDictionary<int, string> Codenames = new Dictionary<int, string>
     {
         [21] = "Lollipop",
@@ -22,6 +22,10 @@ public static class AndroidApiLevels
         [26] = "Oreo",
         [27] = "Oreo",
         [28] = "Pie",
+        [29] = "Quince Tart",
+        [30] = "Red Velvet Cake",
+        [31] = "Snow Cone",
+        [32] = "Snow Cone v2",
         [33] = "Tiramisu",
         [34] = "Upside Down Cake",
         [35] = "Vanilla Ice Cream",
