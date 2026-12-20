@@ -180,7 +180,7 @@ app ran with its exit code and output, including the real `ssh` error. The conso
 
 ## Development
 
-Contributions and local hacking start here.
+To contribute, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ### Tech stack
 
