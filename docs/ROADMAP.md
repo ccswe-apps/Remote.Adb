@@ -22,6 +22,8 @@ manual scripts and steps.
 | Milestone | Notes |
 |-----------|-------|
 | **SDK Manager UI** (list / download / remove system images & packages via `sdkmanager`) — **1.1** | [tasks/sdk-manager.md](tasks/sdk-manager.md); unblocks creating from a not-yet-installed image (until then, install images with Android Studio or `sdkmanager`). |
+| **Microsoft.Extensions on .NET 10** | [tasks/microsoft-extensions-net10.md](tasks/microsoft-extensions-net10.md); match the target framework's major, as DeviceOwner does. |
+| **Share the desktop helpers with DeviceOwner** | [tasks/shared-desktop-helpers.md](tasks/shared-desktop-helpers.md); notifications, timers, theme appliers and the confirm dialog move to a package both apps use. |
 | **DI lifetimes / stop manual construction** | [tasks/di-lifetimes.md](tasks/di-lifetimes.md); deferred until a concrete driver — scope view models to their owning window/view and resolve currently-`new`'d dialog windows/VMs from DI. |
 
 ## Working notes

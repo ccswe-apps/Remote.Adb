@@ -10,6 +10,8 @@
   </Folder>
   <Folder Name="/docs/tasks/">
     <File Path="../docs/tasks/di-lifetimes.md" />
+    <File Path="../docs/tasks/microsoft-extensions-net10.md" />
+    <File Path="../docs/tasks/shared-desktop-helpers.md" />
     <File Path="../docs/tasks/sdk-manager.md" />
   </Folder>
   <Folder Name="/docs/tools/">
