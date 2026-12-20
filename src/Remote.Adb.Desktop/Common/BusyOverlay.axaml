@@ -6,8 +6,8 @@
     <!-- A full-bleed scrim that dims and blocks input while a centered spinner runs. Reusable across
          screens; the consumer toggles visibility (e.g. IsVisible="{Binding IsBusy}"). -->
     <Border Background="#66000000">
-        <theme:CircularProgressIndicator IsIndeterminate="True"
-                                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        <theme:MaterialCircularProgressIndicator IsIndeterminate="True"
+                                                 HorizontalAlignment="Center" VerticalAlignment="Center"/>
     </Border>
 
 </UserControl>

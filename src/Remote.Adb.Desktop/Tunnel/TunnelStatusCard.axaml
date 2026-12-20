@@ -6,7 +6,7 @@
              x:DataType="vm:TunnelViewModel">
 
     <!-- Current tunnel state + the local adb-server restart action. DataContext is the page view model. -->
-    <theme:Card Classes="Elevated">
+    <theme:MaterialCard Classes="Elevated">
         <Grid ColumnDefinitions="Auto,*,Auto">
             <PathIcon Grid.Column="0" Width="24" Height="24" Margin="0,0,12,0" VerticalAlignment="Center"
                       Data="{StaticResource IconPlugsConnected}"
@@ -22,6 +22,6 @@
             <Button Grid.Column="2" Classes="Text" Content="Restart adb" VerticalAlignment="Center"
                     Command="{Binding RestartAdbServerCommand}" ToolTip.Tip="Restart the local adb server"/>
         </Grid>
-    </theme:Card>
+    </theme:MaterialCard>
 
 </UserControl>

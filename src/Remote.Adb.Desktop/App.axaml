@@ -12,9 +12,9 @@
         <theme:MaterialTheme DensityStyle="Compact" />
 
         <!-- App card convention: the standard surface (emulator rows, detail sections, settings cards) is an
-             elevated Card with a 1px OutlineVariant hairline. Defined once here so every Classes="Elevated"
-             Card matches — don't repeat the BorderBrush/BorderThickness inline. -->
-        <Style Selector="theme|Card.Elevated">
+             elevated MaterialCard with a 1px OutlineVariant hairline. Defined once here so every Classes="Elevated"
+             MaterialCard matches — don't repeat the BorderBrush/BorderThickness inline. -->
+        <Style Selector="theme|MaterialCard.Elevated">
             <Setter Property="BorderBrush" Value="{DynamicResource OutlineVariant}"/>
             <Setter Property="BorderThickness" Value="1"/>
         </Style>
