@@ -7,7 +7,7 @@
 
     <!-- Edits the persisted tunnel settings inline and opens/closes the tunnel. DataContext is the page view
          model, inherited from the parent. -->
-    <theme:Card Classes="Elevated">
+    <theme:MaterialCard Classes="Elevated">
         <StackPanel Spacing="16">
             <TextBlock Text="Connection" Classes="TitleMedium" Foreground="{DynamicResource OnSurface}"/>
 
@@ -37,6 +37,6 @@
                         IsVisible="{Binding CanDisconnect}"/>
             </StackPanel>
         </StackPanel>
-    </theme:Card>
+    </theme:MaterialCard>
 
 </UserControl>

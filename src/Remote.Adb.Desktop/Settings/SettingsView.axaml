@@ -14,7 +14,7 @@
             <TextBlock Classes="HeadlineSmall" Text="Settings"
                        Foreground="{DynamicResource OnSurfaceStrong}"/>
 
-            <theme:Card Classes="Elevated">
+            <theme:MaterialCard Classes="Elevated">
                 <StackPanel Spacing="4">
                     <TextBlock Classes="TitleMedium" Text="Appearance"
                                Foreground="{DynamicResource OnSurface}"/>
@@ -25,9 +25,9 @@
                         <ToggleSwitch Content="Compact density" IsChecked="{Binding IsCompactDensity}"/>
                     </StackPanel>
                 </StackPanel>
-            </theme:Card>
+            </theme:MaterialCard>
 
-            <theme:Card Classes="Elevated">
+            <theme:MaterialCard Classes="Elevated">
                 <StackPanel Spacing="4">
                     <TextBlock Classes="TitleMedium" Text="Android SDK"
                                Foreground="{DynamicResource OnSurface}"/>
@@ -41,7 +41,7 @@
                         <vm:PathOverrideFieldView DataContext="{Binding JavaHome}"/>
                     </StackPanel>
                 </StackPanel>
-            </theme:Card>
+            </theme:MaterialCard>
         </StackPanel>
     </ScrollViewer>
 

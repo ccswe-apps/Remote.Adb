@@ -10,7 +10,7 @@
          No card or expander here — the host (details pane / create wizard) wraps the whole stack of sections
          in a single Elevated card, so the sections read as divider-separated groups (Android-Studio style). -->
     <StackPanel Spacing="8">
-        <theme:Divider Header="{Binding Header}"/>
+        <theme:MaterialDivider Header="{Binding Header}"/>
         <ItemsControl ItemsSource="{Binding Rows}">
             <ItemsControl.ItemTemplate>
                 <DataTemplate DataType="dev:AvdField">
