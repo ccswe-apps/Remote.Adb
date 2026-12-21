@@ -23,7 +23,6 @@ manual scripts and steps.
 |-----------|-------|
 | **SDK Manager UI** (list / download / remove system images & packages via `sdkmanager`) — **1.1** | [tasks/sdk-manager.md](tasks/sdk-manager.md); unblocks creating from a not-yet-installed image (until then, install images with Android Studio or `sdkmanager`). |
 | **Microsoft.Extensions on .NET 10** | [tasks/microsoft-extensions-net10.md](tasks/microsoft-extensions-net10.md); match the target framework's major, as DeviceOwner does. |
-| **Share the desktop helpers with DeviceOwner** | [tasks/shared-desktop-helpers.md](tasks/shared-desktop-helpers.md); notifications, timers, theme appliers and the confirm dialog move to a package both apps use. |
 | **DI lifetimes / stop manual construction** | [tasks/di-lifetimes.md](tasks/di-lifetimes.md); deferred until a concrete driver — scope view models to their owning window/view and resolve currently-`new`'d dialog windows/VMs from DI. |
 
 ## Working notes
@@ -35,6 +34,7 @@ manual scripts and steps.
 - To debug the desktop UI (catch runtime layout/XAML bugs a clean build misses), drive it under WSLg
   with screenshots — see [wslg-gui-debugging.md](wslg-gui-debugging.md) and the reproducible data
   harness at [tools/setup-fake-avd-harness.sh](tools/setup-fake-avd-harness.sh).
+- DeviceOwner has copies of the desktop helpers (`Common/Notifications/`, `Common/Threading/`, `Theming/`, the confirm dialog). Keep them in step by hand; move them into a shared library if a third app needs them.
 - Possible enhancement: **one device, several rows.** A phone can show up as its USB serial, as `ip:port`, and as
   `adb-<guid>._adb-tls-connect._tcp` at once; grouping rows by `ro.serialno` would collapse them.
 - Possible enhancement: expose the list auto-refresh interval (currently the `DevicesViewModel.RefreshInterval`
