@@ -57,6 +57,10 @@ Hard-won knowledge the tunnel and adb code preserve.
 
 Do not include co-author trailers or any mention of Claude in commit messages.
 
+## Target framework
+
+The SDK is pinned to .NET 10 in the root `global.json` (`rollForward: latestMinor`), and Dependabot ignores major updates of `Microsoft.Extensions.*`, which follow the .NET major. Lift both together when the app moves to .NET 11.
+
 ## Design rules
 
 - **View models and services stay UI-free.** Anything that would touch an Avalonia control or threading primitive (`WindowNotificationManager`, `DispatcherTimer`, `TopLevel`, `Dispatcher`) goes behind an interface in the relevant `Common/` folder, with a UI-side adapter that owns the Avalonia type and the UI-thread marshaling: `ITimerFactory`, `INotificationSink`, `IUiDispatcher`. View models stay testable with plain NUnit and Moq.
